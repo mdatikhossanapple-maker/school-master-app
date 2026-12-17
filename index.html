@@ -71,4 +71,137 @@ function closeMarks(){document.getElementById('marksPanel').classList.add('hidde
 function renderMarks(){let e=db.exams.find(x=>x.id===currentExam);if(!e)return;let cls=db.classes.find(c=>c.id===e.classId),sub=val('marksSubject');let students=db.students.filter(s=>s.classId===e.classId).sort((a,b)=>String(a.roll).localeCompare(String(b.roll),'bn',{numeric:true}));document.getElementById('marksRows').innerHTML=students.map(s=>{let score=db.marks[currentExam]?.[s.id]?.[sub]??'';return `<tr><td>${esc(s.roll)}</td><td>${esc(s.name)}</td><td><input type="number" min="0" max="${e.full}" data-student="${s.id}" class="markInput" value="${score}" style="width:110px"></td><td>${bn(e.full)}</td></tr>`}).join('')||'<tr><td colspan="4">এই শ্রেণিতে শিক্ষার্থী নেই।</td></tr>'}
 function saveMarks(){let e=db.exams.find(x=>x.id===currentExam),sub=val('marksSubject');db.marks[currentExam]??={};document.querySelectorAll('.markInput').forEach(i=>{let id=i.dataset.student;db.marks[currentExam][id]??={};let v=i.value.trim();if(v==='')delete db.marks[currentExam][id][sub];else if(Number(v)>=0&&Number(v)<=e.full)db.marks[currentExam][id][sub]=Number(v)});persist();alert('নম্বর সংরক্ষিত হয়েছে।');renderMarks()}
 function chooseReport(id){document.getElementById('reportExam').value=id;showTab('reports');renderReport()}
-function renderReport(){let sel=document.getElementById('reportExam');if(!sel)return;let old=sel.value;sel.innerHTML=db.exams.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join('');if(db.exams.some(e=>e.id===old))sel.value=old;let e=db.exams.find(x=>x.id===sel.value
+function renderReport(){
+  let sel=document.getElementById('reportExam');
+  if(!sel)return;
+  let old=sel.value;
+  sel.innerHTML=db.exams.map(e=>`<option value="${e.id}">${esc(e.name)}</option>`).join('');
+  if(db.exams.some(e=>e.id===old))sel.value=old;
+
+  let e=db.exams.find(x=>x.id===sel.value);
+  if(!e){
+    document.getElementById('reportRows').innerHTML=
+      '<tr><td colspan="6">আগে পরীক্ষা তৈরি করুন।</td></tr>';
+    return;
+  }
+
+  let cls=db.classes.find(c=>c.id===e.classId);
+  if(!cls)return;
+
+  let rows=db.students
+    .filter(s=>s.classId===e.classId)
+    .map(s=>{
+      let total=0,full=0;
+      (cls.subjects||[]).forEach(sub=>{
+        let mark=db.marks[e.id]?.[s.id]?.[sub];
+        if(mark!==undefined){
+          total+=Number(mark);
+          full+=Number(e.full);
+        }
+      });
+      let percent=full?total/full*100:0;
+      let grade=percent>=80?'A+':percent>=70?'A':
+        percent>=60?'A-':percent>=50?'B':
+        percent>=40?'C':percent>=33?'D':'F';
+      return {...s,total,percent,grade,hasMarks:full>0};
+    })
+    .filter(s=>s.hasMarks)
+    .sort((a,b)=>b.total-a.total);
+
+  document.getElementById('reportRows').innerHTML=
+    rows.map((s,i)=>`
+      <tr>
+        <td>${bn(i+1)}</td>
+        <td>${esc(s.roll)}</td>
+        <td>${esc(s.name)}</td>
+        <td>${bn(s.total)}</td>
+        <td>${bn(s.percent.toFixed(1))}%</td>
+        <td>${s.grade}</td>
+      </tr>
+    `).join('') ||
+    '<tr><td colspan="6">এখনো নম্বর এন্ট্রি করা হয়নি।</td></tr>';
+}
+
+function savePassMark(){
+  let v=Number(val('passMark'));
+  if(v<0||v>100||!Number.isFinite(v)){
+    alert('০ থেকে ১০০-এর মধ্যে নম্বর দিন');
+    return;
+  }
+  db.passMark=v;
+  persist();
+  alert('পাস নম্বর সংরক্ষিত হয়েছে।');
+}
+
+function exportBackup(){
+  let blob=new Blob(
+    [JSON.stringify(db,null,2)],
+    {type:'application/json'}
+  );
+  let url=URL.createObjectURL(blob);
+  let a=document.createElement('a');
+  a.href=url;
+  a.download='school-master-backup.json';
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function importBackup(event){
+  let file=event.target.files[0];
+  if(!file)return;
+  let reader=new FileReader();
+  reader.onload=()=>{
+    try{
+      let data=JSON.parse(reader.result);
+      if(!data.school||!Array.isArray(data.students)||
+         !Array.isArray(data.classes)||!Array.isArray(data.exams)){
+        throw new Error('Invalid backup');
+      }
+      db=data;
+      persist();
+      alert('ব্যাকআপ সফলভাবে ফিরিয়ে আনা হয়েছে।');
+      location.reload();
+    }catch(e){
+      alert('ব্যাকআপ ফাইলটি সঠিক নয়।');
+    }
+  };
+  reader.readAsText(file);
+}
+
+function resetData(){
+  if(!confirm('সতর্কতা! সব তথ্য মুছে ফেলবেন?'))return;
+  if(!confirm('আপনি কি নিশ্চিত? আগে ব্যাকআপ রাখুন।'))return;
+  db=JSON.parse(JSON.stringify(fresh));
+  persist();
+  alert('সব তথ্য মুছে ফেলা হয়েছে।');
+  location.reload();
+}
+
+function initSettings(){
+  document.getElementById('schoolName').value=db.school.name||'';
+  document.getElementById('schoolAddress').value=db.school.address||'';
+  document.getElementById('headName').value=db.school.head||'';
+  document.getElementById('schoolPhone').value=db.school.phone||'';
+  document.getElementById('passMark').value=db.passMark??33;
+}
+
+function updateConnection(){
+  document.getElementById('connection').textContent=
+    navigator.onLine?'অনলাইন':'অফলাইন';
+}
+
+window.addEventListener('online',updateConnection);
+window.addEventListener('offline',updateConnection);
+
+initSettings();
+refresh();
+renderStudents();
+renderClasses();
+renderExams();
+renderReport();
+updateConnection();
+
+if('serviceWorker' in navigator && location.protocol.startsWith('http')){
+  navigator.serviceWorker.register('./sw.js').catch(console.error);
+  }
+  
