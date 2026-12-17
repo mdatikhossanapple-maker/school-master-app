@@ -1,0 +1,6 @@
+{
+  "appId": "com.schoolmaster.app",
+  "appName": "School Master",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
